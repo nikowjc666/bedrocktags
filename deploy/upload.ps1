@@ -25,6 +25,7 @@ Write-Host "[2/3] 上传文件..." -ForegroundColor Yellow
 
 $files = @(
     "app.py",
+    "ModerArk.py",
     "requirements.txt"
 )
 foreach ($f in $files) {

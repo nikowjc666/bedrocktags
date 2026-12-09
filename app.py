@@ -5552,14 +5552,112 @@ def sso_delete_preview():
     return jsonify({"ok": True, "items": items, "found": found, "missing": missing})
 
 
+@app.route("/api/sso/delete_stream", methods=["POST"])
+def sso_delete_stream():
+    """流式并发批量删除 SSO 用户 —— 每处理完一个用户立即推送 SSE。
+
+    事件类型：
+      start  总数与并发数
+      item   单个用户完成（含累计计数）
+      done   全部结束，带最终汇总
+      error  致命错误，流终止
+    """
+    import concurrent.futures as _cf
+
+    data = request.get_json() or {}
+
+    def _sse(payload):
+        return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+    def _err_resp(msg):
+        return Response(_sse({"type": "error", "error": msg}),
+                        mimetype="text/event-stream", status=400)
+
+    s, err = _sso_session(data)
+    if err: return _err_resp(err)
+
+    targets = data.get("usernames_confirmed") or []
+    if not isinstance(targets, list) or not targets:
+        return _err_resp("usernames_confirmed 为空")
+    try:
+        confirm_count = int(data.get("confirm_count", -1))
+    except (TypeError, ValueError):
+        return _err_resp("confirm_count 格式不正确")
+    if confirm_count != len(targets):
+        return _err_resp("confirm_count 与实际数量不符，拒绝删除")
+
+    try:
+        conc = int(data.get("concurrency") or SSO_CONCURRENCY_DEFAULT)
+        conc = max(1, min(conc, SSO_CONCURRENCY_MAX))
+    except (TypeError, ValueError):
+        conc = SSO_CONCURRENCY_DEFAULT
+
+    try:
+        store_id = sso_core.resolve_identity_store_id(
+            s, (data.get("identity_store_id") or "").strip() or None)
+        ids_cli = s.client("identitystore", config=sso_core.client_config(conc))
+    except Exception as e:
+        return _err_resp(str(e))
+
+    total   = len(targets)
+    workers = min(conc, total)
+
+    def _generate():
+        yield _sse({"type": "start", "total": total, "concurrency": workers})
+
+        deleted = [0]; skipped = [0]; failed = [0]; done = [0]
+        lock = __import__("threading").Lock()
+
+        def _delete_one(idx, name):
+            uid = sso_core.find_existing_user(ids_cli, store_id, name)
+            if not uid:
+                return {"type": "item", "index": idx, "username": name,
+                        "status": "不存在(跳过)", "kind": "skipped"}
+            try:
+                sso_core.delete_user(ids_cli, store_id, uid)
+                return {"type": "item", "index": idx, "username": name,
+                        "status": "已删除", "kind": "deleted"}
+            except Exception as e:
+                return {"type": "item", "index": idx, "username": name,
+                        "status": f"失败: {e}", "kind": "failed"}
+
+        with _cf.ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(_delete_one, i, name): name
+                       for i, name in enumerate(targets, 1)}
+            for fut in _cf.as_completed(futures):
+                row = fut.result()
+                with lock:
+                    if   row["kind"] == "deleted": deleted[0] += 1
+                    elif row["kind"] == "skipped": skipped[0] += 1
+                    else:                           failed[0]  += 1
+                    done[0] += 1
+                    row.update({"done": done[0], "total": total,
+                                "deleted": deleted[0], "skipped": skipped[0],
+                                "failed": failed[0]})
+                yield _sse(row)
+
+        yield _sse({"type": "done", "total": total,
+                    "summary": {"deleted": deleted[0], "skipped": skipped[0], "failed": failed[0]}})
+
+    return Response(
+        stream_with_context(_generate()),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 @app.route("/api/sso/delete_run", methods=["POST"])
 def sso_delete_run():
-    """实际删除用户（需前端二次确认）。
+    """批量删除 SSO 用户（高并发，需前端二次确认）。
 
     请求体必须包含：
       - ``usernames_confirmed``：已确认要删除的用户名列表
       - ``confirm_count``：与列表长度相同的整数（防误触）
+      - ``concurrency``（可选）：并发删除的线程数，默认 8，最大 16
+      - ``cancel_sub_first``（可选）：是否先尝试取消订阅，默认 False
     """
+    import concurrent.futures as _cf
+
     data = request.get_json() or {}
     s, err = _sso_session(data)
     if err:
@@ -5576,53 +5674,167 @@ def sso_delete_run():
         return jsonify({"ok": False, "error": "confirm_count 与实际数量不符，拒绝删除"}), 400
 
     try:
+        conc = int(data.get("concurrency") or SSO_CONCURRENCY_DEFAULT)
+        conc = max(1, min(conc, SSO_CONCURRENCY_MAX))
+    except (TypeError, ValueError):
+        conc = SSO_CONCURRENCY_DEFAULT
+
+    try:
         store_id = sso_core.resolve_identity_store_id(s, (data.get("identity_store_id") or "").strip() or None)
-        ids_cli  = s.client("identitystore")
+        ids_cli  = s.client("identitystore", config=sso_core.client_config(conc))
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 400
 
     region = (data.get("region") or s.region_name or "").strip()
-    # 默认先取消订阅再删用户，避免删完用户后订阅成为「孤儿」无法取消
-    cancel_sub_first = data.get("cancel_sub_first", True)
+    cancel_sub_first = data.get("cancel_sub_first", False)
 
-    results = []
-    deleted = skipped = failed = sub_cancelled = 0
-    for name in targets:
+    def _delete_one(name: str) -> dict:
+        """删除单个用户，不抛异常，失败信息返回 dict。"""
         uid = sso_core.find_existing_user(ids_cli, store_id, name)
         if not uid:
-            skipped += 1
-            results.append({"username": name, "status": "不存在(跳过)"})
-            continue
+            return {"username": name, "status": "不存在(跳过)", "kind": "skipped"}
 
         sub_note = ""
-        # ── 先取消订阅（立即），失败不阻断删除 ──
         if cancel_sub_first and region:
             try:
                 cancel_subscription(s, region, "USER", uid, "IMMEDIATE")
-                sub_cancelled += 1
                 sub_note = " / 已取消订阅"
             except Exception as e:
-                msg = str(e)
-                # 本来就没订阅，忽略
-                if "not found" in msg.lower() or "no subscription" in msg.lower() or "does not" in msg.lower():
-                    sub_note = ""
-                else:
-                    sub_note = f" / 取消订阅失败: {msg[:60]}"
+                msg = str(e).lower()
+                if "not found" not in msg and "no subscription" not in msg and "does not" not in msg:
+                    sub_note = f" / 取消订阅失败: {str(e)[:60]}"
 
         try:
             sso_core.delete_user(ids_cli, store_id, uid)
-            deleted += 1
-            results.append({"username": name, "status": "已删除" + sub_note})
+            return {"username": name, "status": "已删除" + sub_note, "kind": "deleted"}
         except Exception as e:
-            failed += 1
-            results.append({"username": name, "status": f"失败: {e}" + sub_note})
+            return {"username": name, "status": f"失败: {e}" + sub_note, "kind": "failed"}
+
+    results = []
+    workers = min(conc, len(targets))
+    with _cf.ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_delete_one, name) for name in targets]
+        for fut in _cf.as_completed(futures):
+            results.append(fut.result())
+
+    # 按原始顺序排列结果
+    name_to_result = {r["username"]: r for r in results}
+    results = [name_to_result[name] for name in targets if name in name_to_result]
+
+    deleted = sum(1 for r in results if r["kind"] == "deleted")
+    skipped = sum(1 for r in results if r["kind"] == "skipped")
+    failed  = sum(1 for r in results if r["kind"] == "failed")
 
     return jsonify({
         "ok": True,
-        "summary": {"deleted": deleted, "skipped": skipped, "failed": failed,
-                    "sub_cancelled": sub_cancelled},
+        "summary": {"deleted": deleted, "skipped": skipped, "failed": failed},
         "results": results,
+        "concurrency": workers,
     })
+
+
+# ── 火山引擎 / BytePlus ModelArk 素材清理 ─────────────────────────────
+# 核心逻辑（签名、分页、限速重试、并发删除）在 ModerArk.py，这里只做页面和 SSE 接口
+import ModerArk
+
+
+@app.route("/volc/asset-cleanup")
+def volc_asset_cleanup_page():
+    return render_template("volc_asset_cleanup.html")
+
+
+def _volc_sse(obj):
+    return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
+
+
+def _volc_stream(gen):
+    return Response(
+        stream_with_context(gen),
+        mimetype="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _volc_ark(data):
+    ak = (data.get("access_key") or "").strip()
+    sk = (data.get("secret_key") or "").strip()
+    project = (data.get("project") or "").strip()
+    if not ak or not sk:
+        return None, "请填写 AK/SK"
+    if not project:
+        return None, "请填写项目名称"
+    try:
+        qps = min(max(float(data.get("qps") or ModerArk.DEFAULT_QPS), 1), 50)
+    except (TypeError, ValueError):
+        qps = ModerArk.DEFAULT_QPS
+    return ModerArk.Ark(ak, sk, project, qps), None
+
+
+@app.route("/api/volc/list_asset_groups", methods=["POST"])
+def volc_list_asset_groups():
+    """NextToken 分页列出项目下全部资产组，逐页推送进度，最后推送完整列表"""
+    data = request.get_json() or {}
+    ark, err = _volc_ark(data)
+    types = [t for t in (data.get("group_types") or ModerArk.GROUP_TYPES) if t in ModerArk.GROUP_TYPES]
+
+    def _gen():
+        if err:
+            yield _volc_sse({"type": "error", "error": err})
+            return
+        if not types:
+            yield _volc_sse({"type": "error", "error": "请至少选择一种素材组类型"})
+            return
+        all_groups = []
+        try:
+            for gt in types:
+                n = 0
+                for items in ark.iter_group_pages(gt):
+                    all_groups.extend(items)
+                    n += len(items)
+                    yield _volc_sse({"type": "progress", "group_type": gt, "count": n})
+        except RuntimeError as e:
+            yield _volc_sse({"type": "error", "error": str(e)})
+            return
+        all_groups = list({g["id"]: g for g in all_groups}.values())   # 去重
+        counts = {gt: sum(1 for g in all_groups if g["type"] == gt) for gt in types}
+        yield _volc_sse({"type": "done", "groups": all_groups, "counts": counts})
+
+    return _volc_stream(_gen())
+
+
+@app.route("/api/volc/delete_asset_groups", methods=["POST"])
+def volc_delete_asset_groups():
+    """并发删除资产组（组内素材一并删除），逐个推送结果；浏览器断开即停止"""
+    data = request.get_json() or {}
+    ark, err = _volc_ark(data)
+    ids = [str(i).strip() for i in (data.get("group_ids") or []) if str(i).strip()]
+    try:
+        workers = min(max(int(data.get("workers") or ModerArk.DEFAULT_WORKERS), 1), 20)
+    except (TypeError, ValueError):
+        workers = ModerArk.DEFAULT_WORKERS
+
+    def _gen():
+        if err:
+            yield _volc_sse({"type": "error", "error": err})
+            return
+        if not ids:
+            yield _volc_sse({"type": "error", "error": "没有要删除的资产组"})
+            return
+        app.logger.info("volc asset cleanup start: project=%s groups=%d", ark.project, len(ids))
+        stop = threading.Event()
+        ok_n = fail_n = 0
+        try:
+            for gid, ok, msg in ModerArk.delete_many(ark, ids, workers, stop):
+                ok_n += ok
+                fail_n += (not ok)
+                yield _volc_sse({"type": "item", "id": gid, "ok": ok, "msg": msg,
+                                 "done": ok_n + fail_n, "total": len(ids)})
+        finally:
+            stop.set()   # 浏览器断开 / 点停止时进入这里，不再发起新删除
+            app.logger.info("volc asset cleanup end: project=%s ok=%d failed=%d", ark.project, ok_n, fail_n)
+        yield _volc_sse({"type": "done", "success": ok_n, "failed": fail_n, "total": len(ids)})
+
+    return _volc_stream(_gen())
 
 
 # ── 开发服务器入口（必须放在文件最末尾，确保所有路由已注册）────────────────

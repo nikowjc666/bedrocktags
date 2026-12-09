@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>素材清理 · 火山引擎</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#eef2f7;--bg2:#e4eaf3;--surface:#fff;--surface2:#f8fafc;
+  --border:#e2e8f0;--border2:#cbd5e1;--text:#0f172a;--t2:#64748b;--t3:#94a3b8;
+  --pr:#2563eb;--ph:#1d4ed8;--pl:#eff6ff;
+  --ok:#16a34a;--ok-bg:#f0fdf4;--ok-bd:#bbf7d0;
+  --er:#dc2626;--er-bg:#fef2f2;--er-bd:#fecaca;
+  --wa:#d97706;--wa-bg:#fffbeb;--wa-bd:#fde68a;
+  --aws-dark:#232f3e;--volc:#3370ff;--r:7px;--r-sm:5px;
+  --shadow:0 1px 3px rgba(15,23,42,.06),0 4px 16px rgba(15,23,42,.04);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Microsoft YaHei",sans-serif;background:linear-gradient(160deg,var(--bg) 0%,var(--bg2) 50%,#dde6f0 100%);background-attachment:fixed;color:var(--text);font-size:12px;line-height:1.45;min-height:100vh}
+input{font-family:inherit}
+.h{background:linear-gradient(135deg,var(--aws-dark) 0%,#1a365d 60%,#1e3a5f 100%);padding:0 16px;display:flex;align-items:center;justify-content:space-between;gap:10px;height:44px;box-shadow:0 1px 8px rgba(0,0,0,.15);position:sticky;top:0;z-index:100}
+.h-l{display:flex;align-items:center;gap:10px}
+.nav{display:flex;gap:2px;align-items:center}
+.dd{position:relative}
+.dd-btn{display:inline-flex;align-items:center;gap:5px;color:rgba(255,255,255,.75);font-size:13px;padding:6px 14px;border-radius:5px;cursor:pointer;white-space:nowrap;transition:all .15s;user-select:none;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);font-family:inherit;font-weight:500}
+.dd-btn::after{content:"▾";font-size:10px;opacity:.8;transition:transform .2s}
+.dd.open .dd-btn::after{transform:rotate(-180deg)}
+.dd.open .dd-btn,.dd-btn:hover,.dd-btn.act{color:#fff;background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.22)}
+.dd-menu{display:none;position:absolute;right:0;top:calc(100% + 6px);background:#1a2a4a;border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:5px;min-width:140px;box-shadow:0 10px 28px rgba(0,0,0,.4);z-index:200;white-space:nowrap}
+.dd.open .dd-menu{display:block}
+.dd-menu a{display:block;color:rgba(255,255,255,.8);text-decoration:none;font-size:13px;padding:7px 13px;border-radius:5px}
+.dd-menu a:hover,.dd-menu a.act{color:#fff;background:rgba(255,255,255,.13)}
+.dd-menu a.act{font-weight:600}
+.ngrp{color:rgba(255,255,255,.45);font-size:11px;font-weight:600;letter-spacing:.5px;padding:0 6px 0 2px}
+.nsep{width:1px;height:20px;background:rgba(255,255,255,.2);margin:0 8px}
+.h-logo{width:28px;height:28px;border-radius:6px;background:linear-gradient(135deg,var(--volc) 0%,#6b9bff 100%);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.h-logo svg{color:#fff;width:16px;height:16px}
+.h-text h1{font-size:14px;font-weight:600;color:#fff}
+.h-text .s{color:rgba(255,255,255,.5);font-size:11px}
+.b{max-width:880px;margin:14px auto;padding:0 14px 28px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.sht{display:flex;align-items:center;gap:7px;padding:8px 12px;font-size:12px;font-weight:600;background:var(--surface2);border-bottom:1px solid var(--border)}
+.sht-step{width:18px;height:18px;border-radius:50%;background:var(--pr);color:#fff;font-size:10px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.sht-sub{font-weight:400;color:var(--t2);font-size:11px;margin-left:auto}
+.sb{padding:12px}
+.fr{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:8px}
+.fr:last-child{margin-bottom:0}
+.fg{display:flex;flex-direction:column;gap:3px;min-width:120px;flex:1}
+.fg label{font-size:11px;color:var(--t2);font-weight:500}
+.fg input{height:30px;padding:0 9px;border:1px solid var(--border);border-radius:var(--r-sm);font-size:12px;outline:none}
+.fg input:focus{border-color:var(--pr);box-shadow:0 0 0 2px rgba(37,99,235,.1)}
+.chk{display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;margin-right:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:30px;padding:0 12px;border:1px solid var(--border);border-radius:var(--r-sm);font-size:12px;font-weight:500;cursor:pointer;background:var(--surface);color:var(--text);white-space:nowrap}
+.btn:hover{border-color:var(--pr);color:var(--pr);background:var(--pl)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.bp{background:linear-gradient(135deg,var(--pr) 0%,#3b82f6 100%);color:#fff;border-color:transparent}
+.bp:hover{color:#fff;background:var(--ph)}
+.bd{background:linear-gradient(135deg,var(--er) 0%,#ef4444 100%);color:#fff;border-color:transparent}
+.bd:hover{color:#fff;background:#b91c1c}
+.st{padding:7px 10px;border-radius:var(--r-sm);font-size:11px;margin-top:8px;font-weight:500;white-space:pre-line}
+.st.er{background:var(--er-bg);border:1px solid var(--er-bd);color:var(--er)}
+.st.ok{background:var(--ok-bg);border:1px solid var(--ok-bd);color:var(--ok)}
+.st.wa{background:var(--wa-bg);border:1px solid var(--wa-bd);color:var(--wa)}
+.st.info{background:var(--pl);border:1px solid #bfdbfe;color:var(--pr)}
+.tw{max-height:300px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--r-sm);margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:11px}
+th,td{text-align:left;padding:5px 9px;border-bottom:1px solid var(--border)}
+th{background:var(--surface2);font-weight:600;font-size:10px;color:var(--t2);position:sticky;top:0}
+.mono{font-family:"SF Mono",Consolas,monospace;font-size:10px}
+.pbar{height:10px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;overflow:hidden;margin-top:8px}
+.pbar>div{height:100%;width:0;background:linear-gradient(90deg,var(--er),#f87171);transition:width .2s}
+.stats{display:flex;flex-wrap:wrap;gap:16px;margin-top:6px;font-size:11px;color:var(--t2)}
+.stats b{color:var(--text)}
+.hint{font-size:11px;color:var(--t2);margin-top:6px}
+.footer{text-align:center;color:var(--t3);font-size:10px}
+</style>
+</head>
+<body>
+<header class="h">
+  <div class="h-l">
+    <div class="h-logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+    </div>
+    <div class="h-text">
+      <h1>ModelArk 素材清理</h1>
+      <div class="s">火山引擎 / BytePlus 国际站 · ap-southeast-1 · 按项目删除全部资产组及组内素材</div>
+    </div>
+  </div>
+  <nav class="nav">
+    <span class="ngrp">AWS</span>
+    <div class="dd">
+      <button class="dd-btn">bedrock</button>
+      <div class="dd-menu">
+        <a href="/">profile 标签</a>
+        <a href="/model-tags">创建配置</a>
+        <a href="/delete-profiles">删除配置</a>
+        <a href="/test-profile">测试模型</a>
+        <a href="/quotas">模型配额</a>
+        <a href="/data-retention">数据驻留</a>
+        <a href="/default-model-config">默认模型</a>
+        <a href="/mfa">mfa 验证码</a>
+        <a href="/scan-models">扫描新模型</a>
+      </div>
+    </div>
+    <div class="dd">
+      <button class="dd-btn">gpt</button>
+      <div class="dd-menu">
+        <a href="/gpt-accounts">gpt 账号</a>
+        <a href="/gpt-test">gpt 测试</a>
+        <a href="/gpt-quotas">gpt 配额</a>
+        <a href="/gpt-default">gpt 默认</a>
+      </div>
+    </div>
+    <div class="dd">
+      <button class="dd-btn">sso</button>
+      <div class="dd-menu">
+        <a href="/sso">sso 用户管理</a>
+      </div>
+    </div>
+    <span class="nsep"></span>
+    <span class="ngrp">火山</span>
+    <div class="dd">
+      <button class="dd-btn act">火山引擎: 素材清理</button>
+      <div class="dd-menu">
+        <a href="/volc/asset-cleanup" class="act">素材清理</a>
+      </div>
+    </div>
+  </nav>
+</header>
+
+<div class="b">
+  <div class="card">
+    <div class="sht"><span class="sht-step">1</span> 凭证与项目<span class="sht-sub">IAM AK/SK，需要 ArkFullAccess；不会保存</span></div>
+    <div class="sb">
+      <div class="fr">
+        <div class="fg" style="flex:2"><label>Access Key</label><input id="ak" type="text" placeholder="AKLT..." autocomplete="off"></div>
+        <div class="fg" style="flex:2"><label>Secret Key</label><input id="sk" type="password" autocomplete="off"></div>
+      </div>
+      <div class="fr">
+        <div class="fg" style="flex:2"><label>项目名称 (ProjectName)</label><input id="project" type="text" placeholder="例如 default" autocomplete="off"></div>
+        <div class="fg"><label>并发数</label><input id="workers" type="number" value="5" min="1" max="20"></div>
+        <div class="fg"><label>每秒请求数上限</label><input id="qps" type="number" value="5" min="1" max="50"></div>
+      </div>
+      <div class="fr" style="align-items:center">
+        <label class="chk"><input type="checkbox" class="gt" value="AIGC" checked> AIGC（虚拟人像）</label>
+        <label class="chk"><input type="checkbox" class="gt" value="LivenessFace" checked> LivenessFace（真人素材）</label>
+        <button class="btn bp" id="btnList" onclick="listGroups()">查询资产组</button>
+      </div>
+      <div id="listMsg"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="sht"><span class="sht-step">2</span> 确认并删除<span class="sht-sub">删除组会同时删除组内全部素材，不可恢复</span></div>
+    <div class="sb">
+      <div id="summary" class="hint">先在上方查询资产组</div>
+      <div class="tw" id="tw" style="display:none">
+        <table><thead><tr><th>类型</th><th>组 ID</th><th>名称</th></tr></thead><tbody id="tb"></tbody></table>
+      </div>
+      <div class="fr" style="margin-top:10px">
+        <button class="btn bd" id="btnDel" onclick="startDelete(false)" disabled>删除全部</button>
+        <button class="btn" id="btnRetry" onclick="startDelete(true)" style="display:none">重试失败项</button>
+        <button class="btn" id="btnStop" onclick="stopDelete()" style="display:none">停止</button>
+        <button class="btn" id="btnExport" onclick="exportFailed()" style="display:none">导出失败列表</button>
+      </div>
+      <div id="prog" style="display:none">
+        <div class="pbar"><div id="pbarIn"></div></div>
+        <div class="stats">
+          <span>进度 <b id="sDone">0</b> / <b id="sTotal">0</b></span>
+          <span>成功 <b id="sOk" style="color:var(--ok)">0</b></span>
+          <span>失败 <b id="sFail" style="color:var(--er)">0</b></span>
+          <span>速度 <b id="sRate">0</b> 个/秒</span>
+          <span>预计剩余 <b id="sEta">-</b></span>
+        </div>
+        <div class="hint">删除过程中请保持本页面打开。关闭页面或点"停止"会中止删除；已删除的不会恢复，重新查询即可继续删剩下的。</div>
+      </div>
+      <div id="delMsg"></div>
+    </div>
+  </div>
+  <div class="footer">火山引擎 · modelark 私有素材库清理</div>
+</div>
+
+<script>
+document.querySelectorAll(".dd-btn").forEach(function(btn){
+  btn.addEventListener("click",function(e){
+    e.stopPropagation();
+    var dd=btn.closest(".dd"),open=dd.classList.contains("open");
+    document.querySelectorAll(".dd.open").forEach(function(d){d.classList.remove("open")});
+    if(!open)dd.classList.add("open");
+  });
+});
+document.addEventListener("click",function(){document.querySelectorAll(".dd.open").forEach(function(d){d.classList.remove("open")})});
+
+var groups=[],failed=[],ctrl=null,listedProject="";
+function $(i){return document.getElementById(i)}
+function es(s){var d=document.createElement("div");d.textContent=s==null?"":String(s);return d.innerHTML}
+function msg(id,t,type){$(id).innerHTML=t?'<div class="st '+type+'">'+es(t)+'</div>':""}
+function base(){return{access_key:$("ak").value.trim(),secret_key:$("sk").value.trim(),project:$("project").value.trim(),
+  qps:parseFloat($("qps").value)||5,workers:parseInt($("workers").value,10)||5}}
+
+async function readSSE(url,body,onEvent,signal){
+  var r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:signal});
+  if(r.redirected||(r.headers.get("content-type")||"").indexOf("text/event-stream")<0){
+    throw new Error(r.status===401||r.redirected?"登录已过期，请刷新页面重新登录":"服务器返回异常 HTTP "+r.status);
+  }
+  var reader=r.body.getReader(),dec=new TextDecoder(),buf="";
+  while(true){var x=await reader.read();if(x.done)break;
+    buf+=dec.decode(x.value,{stream:true});var parts=buf.split("\n\n");buf=parts.pop();
+    parts.forEach(function(p){if(p.indexOf("data:")===0)onEvent(JSON.parse(p.slice(5)))});}
+}
+
+async function listGroups(){
+  var b=base();b.group_types=Array.from(document.querySelectorAll(".gt:checked")).map(function(c){return c.value});
+  if(!b.access_key||!b.secret_key){msg("listMsg","请填写 AK/SK","wa");return}
+  if(!b.project){msg("listMsg","请填写项目名称","wa");return}
+  if(!b.group_types.length){msg("listMsg","请至少勾选一种类型","wa");return}
+  var btn=$("btnList");btn.disabled=true;btn.textContent="查询中...";
+  groups=[];failed=[];listedProject="";renderGroups();msg("delMsg","");$("prog").style.display="none";
+  $("btnRetry").style.display="none";$("btnExport").style.display="none";
+  try{await readSSE("/api/volc/list_asset_groups",b,function(ev){
+      if(ev.type==="progress")msg("listMsg","["+ev.group_type+"] 已查询 "+ev.count+" 个...","info");
+      else if(ev.type==="error")msg("listMsg",ev.error,"er");
+      else if(ev.type==="done"){groups=ev.groups;listedProject=b.project;
+        var parts=Object.keys(ev.counts).map(function(k){return k+": "+ev.counts[k]});
+        msg("listMsg","查询完成，共 "+groups.length+" 个资产组（"+parts.join("，")+"）",groups.length?"ok":"wa");renderGroups();}
+    });
+  }catch(e){msg("listMsg","错误："+e.message,"er")}
+  finally{btn.disabled=false;btn.textContent="查询资产组"}
+}
+
+function renderGroups(){
+  var tb=$("tb");
+  if(!groups.length){$("tw").style.display="none";$("btnDel").disabled=true;
+    $("summary").textContent=listedProject?"项目 "+listedProject+" 下没有资产组":"先在上方查询资产组";return}
+  var html="";groups.slice(0,500).forEach(function(g){html+='<tr><td>'+es(g.type)+'</td><td class="mono">'+es(g.id)+'</td><td>'+es(g.name)+'</td></tr>'});
+  if(groups.length>500)html+='<tr><td colspan="3" style="color:var(--t2)">... 仅显示前 500 条，共 '+groups.length+' 条</td></tr>';
+  tb.innerHTML=html;$("tw").style.display="block";$("btnDel").disabled=false;
+  $("summary").innerHTML="项目 <b>"+es(listedProject)+"</b> 共 <b>"+groups.length+"</b> 个资产组待删除";
+}
+
+// 分批删除：每批一个短请求（约 60 秒），服务器 worker 重启 / 网络抖动只会中断当前批，
+// 前端自动把该批里还没返回结果的 ID 重新提交（已删除的会返回 NotFound，按成功计）
+var MAX_RECONNECT=8;   // 连续中断多少次后放弃
+var stopFlag=false;
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
+
+async function startDelete(retryOnly){
+  var b=base();
+  if(b.project!==listedProject){msg("delMsg","项目名称已修改，请重新查询后再删除","wa");return}
+  var ids=(retryOnly?failed:groups).map(function(g){return g.id});if(!ids.length)return;
+  var w=prompt("将删除项目 \""+listedProject+"\" 的 "+ids.length+" 个资产组及组内全部素材，不可恢复。\n\n请输入项目名称确认：");
+  if(w===null)return;if(w.trim()!==listedProject){alert("项目名称不一致，已取消");return}
+
+  var byId={};groups.forEach(function(g){byId[g.id]=g});
+  var chunkSize=Math.max(50,Math.min(500,Math.round(b.qps*60)));   // 每批约 60 秒
+  var pending=ids.slice(),result={},newFailed=[],okN=0,failN=0,start=Date.now();
+  var stopped=false,fatal="",reconnects=0,total=ids.length;
+  stopFlag=false;
+
+  function upd(){
+    var d=okN+failN,sec=(Date.now()-start)/1000,rate=d/Math.max(sec,.001),eta=(total-d)/Math.max(rate,.001);
+    $("sDone").textContent=d;$("sOk").textContent=okN;$("sFail").textContent=failN;$("sRate").textContent=rate.toFixed(1);
+    $("sEta").textContent=d?(eta<60?Math.round(eta)+" 秒":(eta/60).toFixed(1)+" 分钟"):"-";
+    $("pbarIn").style.width=(d*100/total).toFixed(1)+"%";
+  }
+  $("prog").style.display="block";$("sTotal").textContent=total;upd();
+  $("btnDel").disabled=true;$("btnList").disabled=true;$("btnRetry").style.display="none";$("btnExport").style.display="none";
+  $("btnStop").style.display="inline-flex";msg("delMsg","删除中...","info");
+
+  while(pending.length&&!fatal){
+    if(stopFlag){stopped=true;break}
+    var chunk=pending.slice(0,chunkSize),chunkDone=false;
+    ctrl=new AbortController();
+    try{
+      await readSSE("/api/volc/delete_asset_groups",Object.assign({},b,{group_ids:chunk}),function(ev){
+        if(ev.type==="error"){fatal=ev.error;return}
+        if(ev.type==="item"&&!result[ev.id]){
+          result[ev.id]=1;reconnects=0;
+          if(ev.ok)okN++;else{failN++;newFailed.push(Object.assign({},byId[ev.id]||{id:ev.id},{msg:ev.msg}))}
+          upd();
+        }
+        if(ev.type==="done")chunkDone=true;
+      },ctrl.signal);
+    }catch(e){
+      if(e.name==="AbortError"){stopped=true;break}
+      if(/登录已过期/.test(e.message)){fatal=e.message;break}
+    }
+    // 去掉已有结果的 ID；本批没返回结果的留在 pending 里下一轮重发
+    pending=pending.filter(function(id){return !result[id]});
+    if(!chunkDone&&!fatal&&!stopped){
+      reconnects++;
+      if(reconnects>MAX_RECONNECT){fatal="连续 "+MAX_RECONNECT+" 次连接中断，已暂停";break}
+      msg("delMsg","连接中断，"+(reconnects*3)+" 秒后自动继续（第 "+reconnects+" 次）...","wa");
+      await sleep(reconnects*3000);
+      if(!stopFlag)msg("delMsg","删除中...","info");
+    }
+  }
+
+  ctrl=null;failed=newFailed;$("btnStop").style.display="none";$("btnList").disabled=false;
+  var summary="成功 "+okN+"，失败 "+failN;
+  if(fatal)msg("delMsg",fatal+"\n"+summary+"，剩余 "+pending.length+" 个未处理。重新查询或再次点击删除可继续","er");
+  else if(stopped)msg("delMsg","已停止："+summary+"，剩余 "+pending.length+" 个未处理。再次点击删除可继续","wa");
+  else msg("delMsg","完成："+summary+(failN?"\n可点\"重试失败项\"，或调低并发/每秒请求数后重试":""),failN?"wa":"ok");
+  if(failed.length){$("btnRetry").style.display="inline-flex";$("btnExport").style.display="inline-flex"}
+  // 已成功删除的从列表移除，剩余的（失败 + 未处理）可再次删除
+  var fs={};failed.forEach(function(f){fs[f.id]=1});
+  groups=groups.filter(function(g){return !result[g.id]||fs[g.id]});
+  renderGroups();
+}
+function stopDelete(){stopFlag=true;if(ctrl)ctrl.abort()}   // 等待重连期间点停止也生效
+function exportFailed(){
+  var lines=["type\tid\tname\terror"].concat(failed.map(function(f){return[f.type||"",f.id,f.name||"",(f.msg||"").replace(/\s+/g," ")].join("\t")}));
+  var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([lines.join("\n")],{type:"text/tab-separated-values"}));
+  a.download="volc_failed_"+listedProject+".tsv";a.click();
+}
+</script>
+</body>
+</html>

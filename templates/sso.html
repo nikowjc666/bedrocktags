@@ -119,6 +119,7 @@ input,textarea,select{font-family:inherit;text-transform:none}
     <div class="h-text"><h1>SSO 用户管理</h1><div class="s">aws iam identity center · 批量创建 / 生成密码 / 导出</div></div>
   </div>
   <nav class="nav">
+    <span style="color:rgba(255,255,255,.45);font-size:11px;font-weight:600;letter-spacing:.5px;padding:0 6px 0 2px;text-transform:none">AWS</span>
     <div class="dd">
       <button class="dd-btn">bedrock</button>
       <div class="dd-menu">
@@ -146,6 +147,14 @@ input,textarea,select{font-family:inherit;text-transform:none}
       <button class="dd-btn act">sso: 用户管理</button>
       <div class="dd-menu">
         <a href="/sso" class="act">批量创建 / 密码</a>
+      </div>
+    </div>
+    <span style="width:1px;height:20px;background:rgba(255,255,255,.2);margin:0 8px"></span>
+    <span style="color:rgba(255,255,255,.45);font-size:11px;font-weight:600;letter-spacing:.5px;padding:0 6px 0 2px;text-transform:none">火山</span>
+    <div class="dd">
+      <button class="dd-btn">火山引擎</button>
+      <div class="dd-menu">
+        <a href="/volc/asset-cleanup">素材清理</a>
       </div>
     </div>
   </nav>
@@ -302,17 +311,14 @@ input,textarea,select{font-family:inherit;text-transform:none}
     </div>
   </div>
 
-  <!-- 3. 用户管理（取消订阅 / 删除用户） -->
+  <!-- 3. 用户管理（批量删除 SSO 用户） -->
   <div class="card danger-zone">
-    <div class="sht"><span class="sht-step" style="background:var(--er)">3</span> 用户管理<span class="sht-sub">查询所有用户，批量取消订阅或删除</span></div>
+    <div class="sht"><span class="sht-step" style="background:var(--er)">3</span> 用户管理<span class="sht-sub">查询所有用户，批量删除 SSO 用户</span></div>
     <div class="sb">
       <div class="fr" style="align-items:center;gap:10px">
-        <div class="fg" style="flex:2">
-          <label>取消时机</label>
-          <select id="cancelType">
-            <option value="IMMEDIATELY" selected>立即取消（马上失去访问）</option>
-            <option value="END_OF_MONTH">月底取消（当月仍可使用）</option>
-          </select>
+        <div class="fg" style="max-width:120px">
+          <label>并发数</label>
+          <input id="deleteConcurrency" type="number" min="1" max="16" value="8">
         </div>
         <div style="display:flex;gap:8px;align-items:flex-end;padding-bottom:0">
           <button class="btn bp" id="listUsersBtn" onclick="listAllUsers()" style="white-space:nowrap">查询所有用户</button>
@@ -328,7 +334,6 @@ input,textarea,select{font-family:inherit;text-transform:none}
           </label>
           <span id="mgmtSelectedCount" style="color:var(--t2);font-size:11px">已选 0 个</span>
           <div style="flex:1"></div>
-          <button class="btn" style="background:var(--wa);color:#fff;border-color:var(--wa)" id="cancelSelBtn" onclick="cancelSelected()" disabled>取消订阅（已选）</button>
           <button class="btn bd" id="deleteSelBtn" onclick="deleteSelected()" disabled>删除用户（已选）</button>
         </div>
 
@@ -354,6 +359,30 @@ input,textarea,select{font-family:inherit;text-transform:none}
             <button class="btn" onclick="mgmtCancel()">取消</button>
           </div>
         </div>
+
+        <!-- 删除进度条 -->
+        <div class="prog" id="delProgWrap" style="display:none;margin-top:12px">
+          <div class="prog-top">
+            <span id="delProgLabel">准备中...</span>
+            <span class="pct" id="delProgPct">0%</span>
+          </div>
+          <div class="prog-bar"><div class="prog-fill" id="delProgFill"></div></div>
+          <div class="stat-grid">
+            <div class="stat s-ok"><span class="stat-n" id="delStDeleted">0</span><span class="stat-l">已删除</span></div>
+            <div class="stat s-sk"><span class="stat-n" id="delStSkipped">0</span><span class="stat-l">已跳过</span></div>
+            <div class="stat s-er"><span class="stat-n" id="delStFailed">0</span><span class="stat-l">失败</span></div>
+            <div class="stat"><span class="stat-n" id="delStDone">0</span><span class="stat-l">已处理 / 总数</span></div>
+          </div>
+          <div class="cells" id="delProgCells"></div>
+          <div class="cells-legend">
+            <span><i style="background:#e2e8f0;border:1px solid #cbd5e1"></i>待处理</span>
+            <span><i style="background:#eff6ff;border:1px solid #2563eb"></i>处理中</span>
+            <span><i style="background:#22c55e"></i>已删除</span>
+            <span><i style="background:#fbbf24"></i>不存在(跳过)</span>
+            <span><i style="background:#ef4444"></i>失败</span>
+          </div>
+        </div>
+
         <div id="mgmtResultMsg"></div>
       </div>
     </div>
@@ -1152,25 +1181,11 @@ function toggleSelectAll(checked) {
 function updateMgmtButtons() {
   const count = getSelectedUsers().length;
   $("mgmtSelectedCount").textContent = `已选 ${count} 个`;
-  $("cancelSelBtn").disabled = count === 0;
   $("deleteSelBtn").disabled = count === 0;
   // 同步全选框状态
   const all = document.querySelectorAll('.mgmt-chk');
   $("mgmtSelectAll").checked = all.length > 0 && count === all.length;
   $("mgmtSelectAll").indeterminate = count > 0 && count < all.length;
-}
-
-function cancelSelected() {
-  const selected = getSelectedUsers();
-  if (!selected.length) return;
-  mgmtPendingAction = 'cancel';
-  const cancelTypeLabel = G("cancelType") === 'IMMEDIATELY' ? '立即取消' : '月底取消';
-  $("mgmtConfirmLabel").textContent = `我确认要对以上 ${selected.length} 个用户取消 Kiro 订阅（${cancelTypeLabel}），操作不可撤销`;
-  $("mgmtConfirm").checked = false;
-  $("mgmtConfirmRow").style.display = "";
-  $("mgmtResultMsg").innerHTML = "";
-  $("mgmtRunBtn").textContent = `确认取消订阅（${selected.length} 个）`;
-  $("mgmtConfirmRow").scrollIntoView({behavior:'smooth', block:'nearest'});
 }
 
 function deleteSelected() {
@@ -1201,58 +1216,110 @@ async function mgmtRun() {
 
   const btn = $("mgmtRunBtn");
   btn.disabled = true;
+  btn.textContent = "删除中...";
+  $("mgmtConfirmRow").style.display = "none";
+  $("mgmtConfirm").checked = false;
+  $("mgmtResultMsg").innerHTML = "";
 
-  if (mgmtPendingAction === 'cancel') {
-    btn.textContent = "取消订阅中...";
-    try {
-      const principals = selected.map(u => ({ type: "USER", id: u.user_id, name: u.username }));
-      const res = await api("/api/sso/cancel_subscription_batch", {
-        ...creds(),
-        principals,
-        cancel_type: G("cancelType"),
-      });
-      if (!res.ok) { $("mgmtResultMsg").innerHTML = '<div class="st er">'+esc(res.error)+'</div>'; return; }
-      const s = res.summary;
-      const label = res.cancel_type === 'IMMEDIATELY' ? '立即取消' : '月底取消';
-      $("mgmtResultMsg").innerHTML = `<div class="st ok">完成（${label}）: 成功 <b>${s.ok}</b> 失败 <b>${s.failed}</b></div>`;
-      if (res.results) {
-        $("mgmtResultMsg").innerHTML += '<table class="rtbl" style="margin-top:8px"><thead><tr><th>用户名</th><th>结果</th></tr></thead><tbody>' +
-          res.results.map(r => `<tr><td>${esc(r.name)}</td><td style="color:${r.ok?'var(--ok)':'var(--er)'}">${esc(r.status)}</td></tr>`).join('') +
-          '</tbody></table>';
-      }
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "确认执行";
-      $("mgmtConfirmRow").style.display = "none";
-      $("mgmtConfirm").checked = false;
-    }
+  // ── 初始化进度条 ──────────────────────────────────────────
+  const total = selected.length;
+  const conc  = parseInt(G("deleteConcurrency")) || 8;
+  $("delProgWrap").style.display = "";
+  $("delProgFill").style.width = "0%";
+  $("delProgPct").textContent = "0%";
+  $("delProgLabel").textContent = "准备中...";
+  ["delStDeleted","delStSkipped","delStFailed","delStDone"].forEach(id => $(id).textContent = "0");
+  $("delStDone").textContent = "0 / " + total;
 
-  } else if (mgmtPendingAction === 'delete') {
-    btn.textContent = "删除中...";
-    try {
-      const usernames = selected.map(u => u.username);
-      const res = await api("/api/sso/delete_run", {
+  // 格子
+  const cellBox = $("delProgCells");
+  cellBox.className = "cells" + (total > 60 ? " dense" : "");
+  cellBox.innerHTML = Array.from({length: total}, (_,i) => `<div class="cell" id="dc${i}"></div>`).join('');
+
+  let nextDelCell = 0;
+  const markCell = (i, cls) => { const c = $("dc"+i); if(c) c.className = "cell"+(cls?" "+cls:""); };
+  // 点亮初始并发格子
+  while (nextDelCell < Math.min(conc, total)) markCell(nextDelCell++, "run");
+
+  let deleted = 0, skipped = 0, failed = 0, done = 0;
+  const delResults = [];
+
+  try {
+    const usernames = selected.map(u => u.username);
+    const resp = await fetch("/api/sso/delete_stream", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
         ...creds(),
         usernames_confirmed: usernames,
         confirm_count: usernames.length,
         identity_store_id: G("store_id"),
-      });
-      if (!res.ok) { $("mgmtResultMsg").innerHTML = '<div class="st er">'+esc(res.error)+'</div>'; return; }
-      const s = res.summary;
-      $("mgmtResultMsg").innerHTML = `<div class="st ok">完成: 删除 <b>${s.deleted}</b> 跳过 <b>${s.skipped}</b> 失败 <b>${s.failed}</b>（删前已取消订阅 <b>${s.sub_cancelled||0}</b>）</div>`;
-      if (res.results) {
-        $("mgmtResultMsg").innerHTML += '<table class="rtbl" style="margin-top:8px"><thead><tr><th>用户名</th><th>结果</th></tr></thead><tbody>' +
-          res.results.map(r => `<tr><td>${esc(r.username)}</td><td>${esc(r.status)}</td></tr>`).join('') +
-          '</tbody></table>';
+        concurrency: conc,
+      })
+    });
+    if (!resp.body) { $("mgmtResultMsg").innerHTML = '<div class="st er">浏览器不支持流式响应</div>'; return; }
+
+    const reader = resp.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buf += dec.decode(chunk.value, {stream: true});
+      const parts = buf.split("\n\n");
+      buf = parts.pop();
+      for (const part of parts) {
+        const line = part.trim();
+        if (!line.startsWith("data:")) continue;
+        let evt; try { evt = JSON.parse(line.slice(5).trim()); } catch(e) { continue; }
+
+        if (evt.type === "start") {
+          $("delProgLabel").textContent = `共 ${evt.total} 个用户，并发 ${evt.concurrency}，开始删除...`;
+
+        } else if (evt.type === "item") {
+          done++;
+          if      (evt.kind === "deleted") deleted++;
+          else if (evt.kind === "skipped") skipped++;
+          else                              failed++;
+
+          markCell(evt.index - 1, evt.kind === "failed" ? "er" : (evt.kind === "skipped" ? "sk" : "ok"));
+          if (nextDelCell < total) markCell(nextDelCell++, "run");
+
+          const pct = Math.round(done / total * 100);
+          $("delProgFill").style.width = pct + "%";
+          $("delProgPct").textContent = pct + "%";
+          $("delStDeleted").textContent = deleted;
+          $("delStSkipped").textContent = skipped;
+          $("delStFailed").textContent  = failed;
+          $("delStDone").textContent    = done + " / " + total;
+          $("delProgLabel").textContent = `（${done}/${total}）刚完成 ${esc(evt.username)} · ${esc(evt.status)}`;
+          delResults.push(evt);
+
+        } else if (evt.type === "done") {
+          $("delProgFill").style.width = "100%";
+          $("delProgPct").textContent = "100%";
+          $("delProgLabel").textContent = `✓ 全部完成，已删除 ${evt.summary.deleted} 个用户`;
+          const s = evt.summary;
+          $("mgmtResultMsg").innerHTML = `<div class="st ${s.failed>0?'wa':'ok'}">完成: 删除 <b>${s.deleted}</b> 跳过 <b>${s.skipped}</b> 失败 <b>${s.failed}</b></div>`;
+          // 结果表
+          delResults.sort((a,b) => (a.index||0) - (b.index||0));
+          $("mgmtResultMsg").innerHTML += '<table class="rtbl" style="margin-top:8px"><thead><tr><th>用户名</th><th>结果</th></tr></thead><tbody>' +
+            delResults.map(r => `<tr><td>${esc(r.username)}</td><td style="color:${r.kind==='deleted'?'var(--ok)':(r.kind==='skipped'?'var(--wa)':'var(--er)')}">${esc(r.status)}</td></tr>`).join('') +
+            '</tbody></table>';
+          // 刷新用户列表
+          await listAllUsers();
+
+        } else if (evt.type === "error") {
+          $("delProgLabel").textContent = "✗ " + evt.error;
+          $("mgmtResultMsg").innerHTML = `<div class="st er">${esc(evt.error)}</div>`;
+        }
       }
-      // 删除成功后刷新列表
-      await listAllUsers();
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "确认执行";
-      $("mgmtConfirmRow").style.display = "none";
-      $("mgmtConfirm").checked = false;
     }
+  } catch(e) {
+    $("mgmtResultMsg").innerHTML = `<div class="st er">错误: ${esc(e.message)}</div>`;
+    $("delProgLabel").textContent = "✗ 已中断";
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "确认执行";
   }
 }
 
